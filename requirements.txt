@@ -1,5 +1,5 @@
 Flask
-ultralytics
-opencv-python-headless
+onnxruntime
 numpy
 Pillow
+opencv-python-headless

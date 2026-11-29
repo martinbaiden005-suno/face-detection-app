@@ -1,13 +1,21 @@
-import base64
-from flask import Flask, request, jsonify, render_template
-from ultralytics import YOLO
+import os
 import cv2
 import numpy as np
+import onnxruntime as ort
+from flask import Flask, request, jsonify, render_template
+import base64
 
 app = Flask(__name__)
 
-# Load your trained model ONCE when the app starts
-model = YOLO('best.pt')
+# Load ONNX model
+ort_session = ort.InferenceSession("best.onnx")
+
+def preprocess_image(img):
+    img = cv2.resize(img, (640, 640))
+    img = img.astype(np.float32) / 255.0
+    img = np.transpose(img, (2, 0, 1))  # HWC to CHW
+    img = np.expand_dims(img, axis=0)   # Add batch dimension
+    return img
 
 @app.route('/')
 def index():
@@ -17,37 +25,52 @@ def index():
 def predict():
     if 'file' not in request.files:
         return jsonify({'error': 'No file uploaded'}), 400
-
+    
     file = request.files['file']
     if file.filename == '':
         return jsonify({'error': 'No selected file'}), 400
 
-    # Read image
     img_bytes = file.read()
     nparr = np.frombuffer(img_bytes, np.uint8)
     img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    original_shape = img.shape[:2]
 
-    # Run YOLO
-        # Get confidence from frontend, default to 0.25 if not provided
-    conf_threshold = float(request.form.get('confidence', 0.25))
-    results = model(img, conf=conf_threshold)
-    # Collect detections
+    input_tensor = preprocess_image(img)
+
+    # Run inference
+    inputs = {ort_session.get_inputs()[0].name: input_tensor}
+    outputs = ort_session.run(None, inputs)
+
     detections = []
-    for result in results:
-        if result.boxes is not None:
-            for box in result.boxes:
-                x1, y1, x2, y2 = box.xyxy[0].tolist()
-                conf = box.conf[0].item()
-                cls = int(box.cls[0].item())
-                detections.append({
-                    'box': [x1, y1, x2, y2],
-                    'confidence': conf,
-                    'label': model.names[cls]
-                })
+    predictions = outputs[0][0].T  # Shape (8400, 84)
+    
+    conf_threshold = float(request.form.get('confidence', 0.25))
+    
+    for pred in predictions:
+        box = pred[:4]
+        scores = pred[4:]
+        class_id = np.argmax(scores)
+        confidence = scores[class_id]
+        
+        if confidence > conf_threshold:
+            x_center, y_center, w, h = box
+            x1 = int((x_center - w/2) * original_shape[1] / 640)
+            y1 = int((y_center - h/2) * original_shape[0] / 640)
+            x2 = int((x_center + w/2) * original_shape[1] / 640)
+            y2 = int((y_center + h/2) * original_shape[0] / 640)
+            
+            detections.append({
+                'box': [x1, y1, x2, y2],
+                'confidence': float(confidence),
+                'label': 'face'
+            })
 
-    # Draw boxes on image and return as base64
-    annotated = results[0].plot()
-    _, buffer = cv2.imencode('.jpg', annotated)
+    # Draw boxes
+    for det in detections:
+        x1, y1, x2, y2 = det['box']
+        cv2.rectangle(img, (x1, y1), (x2, y2), (0, 255, 0), 2)
+
+    _, buffer = cv2.imencode('.jpg', img)
     img_base64 = base64.b64encode(buffer).decode('utf-8')
 
     return jsonify({
