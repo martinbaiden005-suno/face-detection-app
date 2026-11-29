@@ -1,8 +1,8 @@
 {
   "functions": {
     "app.py": {
-      "includeFiles": ["best.onnx", "templates/**"],
-      "excludeFiles": ["__pycache__/**", "*.pyc"]
+      "includeFiles": "{best.onnx,templates/**}",
+      "excludeFiles": "{__pycache__/**,*.pyc}"
     }
   }
 }
