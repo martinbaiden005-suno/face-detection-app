@@ -4,15 +4,5 @@
       "includeFiles": ["best.onnx", "templates/**"],
       "excludeFiles": ["__pycache__/**", "*.pyc"]
     }
-  },
-  "builds": [
-    {
-      "src": "app.py",
-      "use": "@vercel/python",
-      "config": {
-        "runtime": "python3.9",
-        "buildCommand": "apt-get update && apt-get install -y libxcb1 libgl1 libglib2.0-0"
-      }
-    }
-  ]
+  }
 }
