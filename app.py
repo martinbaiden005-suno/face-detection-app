@@ -14,7 +14,6 @@ ort_session = ort.InferenceSession("best.onnx")
 # Extract class names from the ONNX model metadata
 meta = ort_session.get_modelmeta()
 try:
-    # Ultralytics stores class names in a dictionary string like "{0: 'Martin'}"
     class_names_dict = ast.literal_eval(meta.custom_metadata_map.get('names', "{0: 'Face'}"))
 except Exception:
     class_names_dict = {0: 'Face'}
@@ -53,6 +52,13 @@ def predict():
     conf_threshold = float(request.form.get('confidence', 0.25))
     
     draw = ImageDraw.Draw(img)
+    
+    # Try to load a large default font
+    try:
+        font = ImageFont.load_default(size=36)
+    except TypeError:
+        # Fallback for older Pillow versions
+        font = ImageFont.load_default()
 
     for pred in predictions:
         box = pred[:4]
@@ -67,18 +73,33 @@ def predict():
             x2 = int((x_center + w/2) * original_width / 640)
             y2 = int((y_center + h/2) * original_height / 640)
             
-            # Get the real name from the model (e.g., "Martin")
             label_name = class_names_dict.get(class_id, f"Class {class_id}")
             
             detections.append({
                 'box': [x1, y1, x2, y2],
                 'confidence': float(confidence),
-                'label': label_name  # <--- Now sends "Martin" instead of "face"
+                'label': label_name
             })
             
-            # Draw box and text
-            draw.rectangle([x1, y1, x2, y2], outline="green", width=3)
-            draw.text((x1, max(0, y1 - 15)), label_name, fill="green")
+            # Draw the main bounding box (Green, thickness 4)
+            draw.rectangle([x1, y1, x2, y2], outline="#10b981", width=4)
+            
+            # Calculate text size
+            text_bbox = draw.textbbox((0, 0), label_name, font=font)
+            text_w = text_bbox[2] - text_bbox[0]
+            text_h = text_bbox[3] - text_bbox[1]
+            
+            # Ensure text doesn't go off the top of the image
+            text_y = max(0, y1 - text_h - 12)
+            
+            # Draw a solid green background for the text
+            draw.rectangle(
+                [x1, text_y, x1 + text_w + 20, text_y + text_h + 12], 
+                fill="#10b981"
+            )
+            
+            # Draw the text in white
+            draw.text((x1 + 10, text_y + 2), label_name, fill="white", font=font)
 
     buffered = io.BytesIO()
     img.save(buffered, format="JPEG")
