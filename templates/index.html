@@ -525,9 +525,24 @@
                     maxConf = Math.max(...dets.map(d => d.confidence));
                 }
 
+                // Check if "Martin" is in the detections (case-insensitive)
+                const isMartinDetected = dets.some(d => d.label.toLowerCase() === 'martin');
+                let welcomeMsg = '';
+                if (isMartinDetected) {
+                    welcomeMsg = `
+                        <div style="grid-column: 1 / -1; padding: 1rem; background: rgba(16, 185, 129, 0.1); border: 1px solid var(--success); color: var(--success); border-radius: var(--radius-sm); text-align: center; font-weight: 600; font-size: 1.1rem; margin-bottom: 0.5rem;">
+                            👋 Hello Martin! You have been recognized.
+                        </div>
+                    `;
+                }
+
+                // Display the actual label name (e.g., "Martin") instead of just "Faces"
+                const mainLabel = count > 0 ? dets[0].label : 'Face';
+
                 stats.innerHTML = `
+                    ${welcomeMsg}
                     <div class="stat">
-                        <div class="stat-label">Faces Detected</div>
+                        <div class="stat-label">${mainLabel} Detected</div>
                         <div class="stat-value accent">${count}</div>
                     </div>
                     <div class="stat">

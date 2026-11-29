@@ -1,8 +1,9 @@
 import io
+import ast
 import base64
 import numpy as np
 import onnxruntime as ort
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from flask import Flask, request, jsonify, render_template
 
 app = Flask(__name__)
@@ -10,12 +11,19 @@ app = Flask(__name__)
 # Load ONNX model
 ort_session = ort.InferenceSession("best.onnx")
 
+# Extract class names from the ONNX model metadata
+meta = ort_session.get_modelmeta()
+try:
+    # Ultralytics stores class names in a dictionary string like "{0: 'Martin'}"
+    class_names_dict = ast.literal_eval(meta.custom_metadata_map.get('names', "{0: 'Face'}"))
+except Exception:
+    class_names_dict = {0: 'Face'}
+
 def preprocess_image(img):
-    # Resize to 640x640 for YOLO
     img_resized = img.resize((640, 640))
     img_np = np.array(img_resized).astype(np.float32) / 255.0
-    img_np = np.transpose(img_np, (2, 0, 1))  # HWC to CHW
-    img_np = np.expand_dims(img_np, axis=0)   # Add batch dimension
+    img_np = np.transpose(img_np, (2, 0, 1))
+    img_np = np.expand_dims(img_np, axis=0)
     return img_np
 
 @app.route('/')
@@ -31,14 +39,12 @@ def predict():
     if file.filename == '':
         return jsonify({'error': 'No selected file'}), 400
 
-    # Read image using Pillow instead of OpenCV
     img_bytes = file.read()
     img = Image.open(io.BytesIO(img_bytes)).convert('RGB')
     original_width, original_height = img.size
 
     input_tensor = preprocess_image(img)
 
-    # Run inference
     inputs = {ort_session.get_inputs()[0].name: input_tensor}
     outputs = ort_session.run(None, inputs)
 
@@ -46,33 +52,34 @@ def predict():
     predictions = outputs[0][0].T  
     conf_threshold = float(request.form.get('confidence', 0.25))
     
-    # Create a drawing object for bounding boxes
     draw = ImageDraw.Draw(img)
 
     for pred in predictions:
         box = pred[:4]
         scores = pred[4:]
-        class_id = np.argmax(scores)
+        class_id = int(np.argmax(scores))
         confidence = scores[class_id]
         
         if confidence > conf_threshold:
             x_center, y_center, w, h = box
-            # Scale coordinates back to original image size
             x1 = int((x_center - w/2) * original_width / 640)
             y1 = int((y_center - h/2) * original_height / 640)
             x2 = int((x_center + w/2) * original_width / 640)
             y2 = int((y_center + h/2) * original_height / 640)
             
+            # Get the real name from the model (e.g., "Martin")
+            label_name = class_names_dict.get(class_id, f"Class {class_id}")
+            
             detections.append({
                 'box': [x1, y1, x2, y2],
                 'confidence': float(confidence),
-                'label': 'face'
+                'label': label_name  # <--- Now sends "Martin" instead of "face"
             })
             
-            # Draw the rectangle (Green color, thickness 3)
+            # Draw box and text
             draw.rectangle([x1, y1, x2, y2], outline="green", width=3)
+            draw.text((x1, max(0, y1 - 15)), label_name, fill="green")
 
-    # Convert image back to base64
     buffered = io.BytesIO()
     img.save(buffered, format="JPEG")
     img_base64 = base64.b64encode(buffered.getvalue()).decode('utf-8')
